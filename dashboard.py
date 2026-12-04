@@ -3,6 +3,7 @@ import html
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlparse
 import math
 
 import storage
@@ -124,6 +125,83 @@ def sequence_report(digits):
         rows += f"<tr><td>{a} → {b}</td><td>{count}</td><td>{percentage:.2f}%</td></tr>"
 
     return rows, repeats, repeat_rate
+
+
+
+def transition_probability_report(digits):
+    """
+    Calculate all 100 digit-to-digit transition counts
+    and conditional probabilities.
+
+    Probabilities are based only on observed transitions.
+    """
+    counts = Counter(zip(digits[:-1], digits[1:]))
+
+    matrix = {}
+    row_totals = {}
+
+    for previous in range(10):
+        total = sum(
+            counts[(previous, following)]
+            for following in range(10)
+        )
+
+        row_totals[previous] = total
+        matrix[previous] = {}
+
+        for following in range(10):
+            count = counts[(previous, following)]
+
+            probability = (
+                count / total * 100
+                if total else None
+            )
+
+            matrix[previous][following] = {
+                "count": count,
+                "probability": probability
+            }
+
+    return {
+        "transitions": max(len(digits) - 1, 0),
+        "row_totals": row_totals,
+        "matrix": matrix
+    }
+
+
+def transition_matrix_html(report):
+    """Render the 10x10 transition probability matrix."""
+    rows = []
+
+    for previous in range(10):
+        total = report["row_totals"][previous]
+        cells = []
+
+        for following in range(10):
+            cell = report["matrix"][previous][following]
+
+            if total == 0:
+                probability = "—"
+            else:
+                probability = f"{cell['probability']:.1f}%"
+
+            cells.append(
+                f"<td><span class='matrix-probability'>{probability}</span>"
+                f"<span class='matrix-count'>n={cell['count']}</span></td>"
+            )
+
+        rows.append(
+            f"<tr><th>{previous}<span class='matrix-count'>n={total}</span>"
+            f"</th>{''.join(cells)}</tr>"
+        )
+
+    headers = "".join(f"<th>{digit}</th>" for digit in range(10))
+
+    return (
+        "<div class='matrix-scroll'><table class='transition-matrix'>"
+        f"<tr><th>Previous / Next</th>{headers}</tr>"
+        f"{''.join(rows)}</table></div>"
+    )
 
 
 def statistical_report(digits):
@@ -457,6 +535,7 @@ def build_dashboard(symbol=ANALYSIS_SYMBOL):
     frequency = frequency_table(digits)
     signal = signal_report(digits)
     rolling = rolling_report(digits)
+    transition_data = transition_probability_report(digits)
 
     pairs, repeats, repeat_rate = sequence_report(digits)
 
@@ -535,7 +614,41 @@ td, th {
     text-align: left;
 }
 
+
 th { color: #94a3b8; }
+
+.matrix-scroll {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.transition-matrix {
+    min-width: 760px;
+    table-layout: fixed;
+    font-size: 12px;
+}
+
+.transition-matrix th,
+.transition-matrix td {
+    text-align: center;
+    padding: 9px 5px;
+    white-space: nowrap;
+}
+
+.transition-matrix td {
+    font-variant-numeric: tabular-nums;
+}
+
+.matrix-probability {
+    display: block;
+    font-weight: bold;
+}
+
+.matrix-count {
+    display: block;
+    color: #94a3b8;
+    font-size: 10px;
+}
 
 .bar {
     background: #334155;
@@ -661,6 +774,19 @@ MARKET_SELECTOR
     </table>
 </div>
 
+<div class="panel">
+    <h2>Digit Transition Probability Matrix</h2>
+    <p class="small">
+        Each cell shows the observed probability of the next digit,
+        conditional on the previous digit. Counts are shown below percentages.
+    </p>
+    TRANSITION_MATRIX
+    <p class="warning">
+        Descriptive historical probabilities only. They do not establish
+        future predictability or a profitable trading opportunity.
+    </p>
+</div>
+
 <div class="grid">
     <div class="card">
         <h2>Statistical Test</h2>
@@ -746,6 +872,7 @@ MARKET_SELECTOR
         "FREQUENCY_ROWS": frequency,
         "ROLLING_ROWS": rolling,
         "PAIR_ROWS": pairs,
+        "TRANSITION_MATRIX": transition_matrix_html(transition_data),
         "CHI_VALUE": str(chi_square),
         "WF_TRANSITION": walk_summary["transition"],
         "WF_MAJORITY": walk_summary["majority"],
@@ -768,11 +895,16 @@ MARKET_SELECTOR
 class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
-        if self.path != "/":
+        parsed = urlparse(self.path)
+
+        if parsed.path != "/":
             self.send_error(404)
             return
 
-        page = build_dashboard().encode("utf-8")
+        query = parse_qs(parsed.query)
+        symbol = query.get("symbol", [ANALYSIS_SYMBOL])[0]
+
+        page = build_dashboard(symbol).encode("utf-8")
 
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
