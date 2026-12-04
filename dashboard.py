@@ -416,11 +416,31 @@ def feed_health_report(records, digits):
     }
 
 
-def build_dashboard():
-    records = [r for r in load_data() if r["symbol"] == ANALYSIS_SYMBOL]
+def build_dashboard(symbol=ANALYSIS_SYMBOL):
+    if symbol not in ("R_100", "1HZ100V"):
+        symbol = ANALYSIS_SYMBOL
+
+    records = [r for r in load_data() if r["symbol"] == symbol]
     digits = [r["digit"] for r in records]
 
     total = len(digits)
+
+    market_selector = """
+    <div class="panel">
+        <h2>Market Selection</h2>
+        <form method="get" action="/">
+            <label for="symbol">Choose market: </label>
+            <select id="symbol" name="symbol" onchange="this.form.submit()">
+                <option value="R_100" {r100_selected}>Volatility 100 Index (R_100)</option>
+                <option value="1HZ100V" {hz_selected}>Volatility 100 (1s) Index (1HZ100V)</option>
+            </select>
+        </form>
+        <p class="small">All dashboard analysis below applies to the selected market.</p>
+    </div>
+    """.format(
+        r100_selected="selected" if symbol == "R_100" else "",
+        hz_selected="selected" if symbol == "1HZ100V" else "",
+    )
 
     if records:
         latest = records[-1]
@@ -452,7 +472,7 @@ def build_dashboard():
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="5">
+<meta http-equiv="refresh" content="5;url=/?symbol=SELECTED_SYMBOL">
 <title>Deriv Digit Intelligence</title>
 
 <style>
@@ -555,6 +575,8 @@ th { color: #94a3b8; }
     </div>
 </header>
 
+MARKET_SELECTOR
+
 <div class="grid">
     <div class="card">
         <div class="small">TOTAL TICKS</div>
@@ -595,7 +617,7 @@ th { color: #94a3b8; }
             <div class="metric">FEED_RATE</div>
         </div>
         <div class="card">
-            <div class="small">VALID R_100 RECORDS</div>
+            <div class="small">VALID SELECTED-MARKET RECORDS</div>
             <div class="metric">FEED_SAMPLE</div>
         </div>
     </div>
@@ -708,6 +730,8 @@ th { color: #94a3b8; }
 """
 
     replacements = {
+        "SELECTED_SYMBOL": symbol,
+        "MARKET_SELECTOR": market_selector,
         "TOTAL_VALUE": str(total),
         "FEED_STATUS": health["status"],
         "FEED_AGE": health["age"],

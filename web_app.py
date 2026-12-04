@@ -1,6 +1,6 @@
 import os
 import logging
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, request
 from dashboard import build_dashboard
 from cloud_collector import get_status
 
@@ -22,7 +22,8 @@ def security_headers(response):
 
 @app.route("/")
 def home():
-    page = build_dashboard()
+    symbol = request.args.get("symbol", "R_100")
+    page = build_dashboard(symbol)
     return Response(page, mimetype="text/html")
 
 
